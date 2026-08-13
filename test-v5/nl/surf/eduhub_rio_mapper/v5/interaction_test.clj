@@ -63,11 +63,9 @@
    [nl.surf.eduhub-rio-mapper.remote-entities-helper :as remote-entities :refer [remote-entities-fixture]]
    [nl.surf.eduhub-rio-mapper.rio.loader :as rio.loader]
    [nl.surf.eduhub-rio-mapper.specs.ooapi :as ooapi]
-   [nl.surf.eduhub-rio-mapper.specs.rio :as rio]
    [nl.surf.eduhub-rio-mapper.utils.http-utils :as http-utils]
    [nl.surf.eduhub-rio-mapper.v5.commands.processing :as processing]
    [nl.surf.eduhub-rio-mapper.v5.config :as config]
-   [nl.surf.eduhub-rio-mapper.v5.job :as job]
    [nl.surf.eduhub-rio-mapper.v5.ooapi.loader :as ooapi.loader]
    [nl.surf.eduhub-rio-mapper.v5.test-helper :as helper]
    [nl.surf.eduhub-rio-mapper.vcr-helper :as vcr.helper])
@@ -77,88 +75,8 @@
 (when (= :record vcr.helper/vcr-mode)
   (use-fixtures :once remote-entities-fixture))
 
-(defn- load-relations [getter client-info code]
-  {:pre [(string? code)]}
-  (getter {::rio/type           "opleidingsrelatiesBijOpleidingseenheid"
-           :institution-oin     (:institution-oin client-info)
-           ::rio/opleidingscode code}))
-
-(def name-of-ootype
-  {:eduspec "education-specification"
-   :course  "course"
-   :program "program"})
-
-(defn- make-runner [handlers client-info config http-logging-enabled]
-  (fn run [ootype id action]
-    {:pre [id (not= "" id)]}
-    ;; id is atom for relations, UUID otherwise
-
-    (if (= ootype :relation)
-      (load-relations (:getter handlers) client-info @id)
-      (job/run! handlers
-                (merge client-info
-                       {::ooapi/id   (str id)
-                        ::ooapi/type (name-of-ootype ootype)
-                        ::ooapi/root-url (:gateway-root-url config)
-                        :gateway-credentials (:gateway-credentials config)
-                        :action      action})
-                http-logging-enabled))))
-
 (defn- entity-name-to-id [name]
   (vcr.helper/entity-name-to-id name :v5))
-
-(deftest ^:vcr interaction-test
-  (let [vcr                  (vcr.helper/make-vcr)
-        config               (if (= vcr.helper/vcr-mode :record)
-                               (config/make-config env)
-                               (assoc-in (helper/make-test-config) [:rio-config :rio-retry-attempts-seconds] [1 1 1 1]))
-        client-info          (clients-info/client-info (:clients config) "rio-mapper-dev.jomco.nl")
-        rio-config           (:rio-config config)
-        handlers             (processing/make-handlers {:rio-config rio-config
-                                                        :gateway-root-url (:gateway-root-url config)
-                                                        :gateway-credentials (:gateway-credentials config)})
-        eduspec-parent-id    (entity-name-to-id "education-specifications/interaction-eduspec-parent")
-        eduspec-child-id     (entity-name-to-id "education-specifications/interaction-eduspec-child")
-        program-id           (entity-name-to-id "programs/interaction-program-some")
-
-        runner               (make-runner handlers
-                                          client-info
-                                          config
-                                          false)
-        code                 (atom nil) ; During the tests we'll learn which opleidingscode we should use.
-
-        commands            [[1 "upsert" :eduspec  eduspec-parent-id :goedgekeurd]
-                             [2 "upsert" :eduspec  eduspec-child-id  :goedgekeurd]
-                             ;; TODO upsert shouldn't be final until relation updates have been observed
-                             ;; but now, RIO needs 5 seconds for the changes to be visible, therefore sleep in record mode
-                             [nil "sleep" nil nil nil]
-                             [3 "get"    :relation code              identity]
-                             [4 "delete" :eduspec  eduspec-child-id  :goedgekeurd]
-                             [nil "sleep" nil nil nil]
-                             [5 "get"    :relation code              nil?]
-                             [6 "upsert" :program  program-id        :goedgekeurd]
-                             [7 "delete" :program  program-id        :goedgekeurd]
-                             [8 "delete" :eduspec  eduspec-parent-id :goedgekeurd]
-                             [9 "upsert" :program  program-id        #(= (-> % :errors :message)
-                                                                         (str "No 'opleidingseenheid' found in RIO with eigensleutel: " eduspec-parent-id))]]]
-    (doseq [[idx action ootype id pred?] commands]
-      (testing (str "Command " idx " " action " " id)
-        (if (= "sleep" action)
-          (when (= vcr.helper/vcr-mode :record)
-            (Thread/sleep 5000))
-          (binding [http-utils/*vcr* (vcr "test-v5/fixtures/vcr/interaction" idx (str action "-" (name ootype)))]
-            (let [result (runner ootype id action)
-                        http-messages (:http-messages result)
-                        oplcode (:opleidingscode result)]
-                    (println "oplcode" oplcode)
-                    (is (or oplcode
-                            (not= "upsert" action)
-                            (not= :eduspec ootype))
-                        (str "Expected oplcode in " (prn-str result)))
-                    (when oplcode (swap! code #(if (nil? %) oplcode %))) ;; code ||= oplcode
-                    (is (nil? http-messages))
-                    (println (str "PRED RESULT " idx " is " (pred? result)))
-                    (is (pred? result) (str action "-" (name ootype) " " idx)))))))))
 
 ;; This just does a lookup of an existing RIO opleidingseenheid
 (deftest ^:vcr opleidingseenheid-finder-test

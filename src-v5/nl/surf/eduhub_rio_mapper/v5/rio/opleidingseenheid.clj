@@ -86,6 +86,12 @@
 (defn education-specification->opleidingseenheid
   "Converts a education specification into the right kind of Opleidingseenheid."
   [eduspec]
+  (let [id (:educationSpecificationId eduspec)]
+    (rio-helper/validate-hoopleiding-insert
+      (soort-mapping eduspec)
+      (:rioCode eduspec)
+      id
+      {:education-specification-id id}))
   (-> (education-specification-adapter eduspec (ooapi-utils/extract-rio-consumer (:consumers eduspec)))
       rio-helper/wrapper-periodes-cohorten
       (rio-helper/->xml (education-specification-type-mapping (:educationSpecificationType eduspec)))))

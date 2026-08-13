@@ -95,6 +95,12 @@
   [{:keys [consumer] :as progspec}]
   (when (nil? (:specificationType consumer))
     (throw (ex-info "No specificationType in rio-consumer" {:rio-consumer consumer})))
+  (let [id (:programmeId progspec)]
+    (rio-helper/validate-hoopleiding-insert
+      (soort-mapping progspec)
+      (:rioCode progspec)
+      id
+      {:programme-id id}))
   (-> (programme-specification-adapter progspec consumer)
       rio-helper/wrapper-periodes-cohorten
       (rio-helper/->xml (programme-specification-type-mapping (:specificationType consumer)))))

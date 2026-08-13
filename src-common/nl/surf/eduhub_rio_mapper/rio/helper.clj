@@ -20,7 +20,8 @@
   (:require [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.string :as str]
-            [clojure.tools.logging :as log])
+            [clojure.tools.logging :as log]
+            [environ.core :refer [env]])
   (:import [java.io PushbackReader]))
 
 (defn edn-read-file [fname]
@@ -34,6 +35,14 @@
 (def xsd-types (edn-read-resource "beheren-types.edn"))
 
 ;; Helpers
+
+(defn validate-hoopleiding-insert [soort rio-code ooapi-id error-data]
+  (when (and (= "OPLEIDING" soort)
+             (str/blank? rio-code)
+             (Boolean/parseBoolean (env :feature-block-hoopleiding-insert)))
+    (throw (ex-info (str "Unable to find HoOpleiding linked to " ooapi-id
+                         " in RIO. The link step is required before updating this object in RIO.")
+                    (assoc error-data :retryable? false)))))
 
 (def type-mapping
   {:date       :duo:kenmerkwaardeDatum
