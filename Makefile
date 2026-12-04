@@ -22,6 +22,10 @@ test-rio:
 
 test: test-v5 test-v6
 
+test-redis: test-v5-redis test-v6-redis
+
+test-e2e: test-v5-e2e test-v6-e2e
+
 test-v5: test-common
 	clojure -M:test-v5 v5
 

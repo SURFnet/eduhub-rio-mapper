@@ -21,6 +21,7 @@
             [clojure.test :refer :all]
             [clojure.walk :as walk]
             [nl.jomco.http-status-codes :as http-status]
+            [nl.surf.eduhub-rio-mapper.redis-test-helper :as redis-helper]
             [nl.surf.eduhub-rio-mapper.rio.mutation-test-helper :as mutation-helper]
             [nl.surf.eduhub-rio-mapper.specs.ooapi :as ooapi]
             [nl.surf.eduhub-rio-mapper.specs.rio :as rio]
@@ -322,8 +323,8 @@
                actual))))))
 
 (deftest ^:redis wrap-status-getter
-  (let [config      {:redis-conn       {:pool {} :spec {:uri (or (System/getenv "REDIS_URI") "redis://localhost")}}
-                     :redis-key-prefix "eduhub-rio-mapper-test"
+  (let [config      {:redis-conn       redis-helper/redis-conn
+                     :redis-key-prefix redis-helper/redis-key-prefix
                      :status-ttl-sec   10}
         app         (api/wrap-status-getter identity {:status-getter-fn (partial status/rget config)})
         status-set! (status/make-set-status-fn config)]
@@ -346,6 +347,7 @@
                  :error
                  {:errors
                   {:random  "crap"
+                   :error-id #uuid "7d9a1c6e-3f0b-4c1d-9a52-0e8b6f2d4a11"
                    :message "error"
                    :phase   "middle"}})
 
@@ -402,7 +404,8 @@
                      :started-at  "2024-08-30T08:41:34.929378Z"
                      :finished-at true
                      :phase    "middle"
-                     :message  "error"}}
+                     :message  "error"
+                     :error-id "7d9a1c6e-3f0b-4c1d-9a52-0e8b6f2d4a11"}}
            (cond-> (app {:token "test-error"})
                    :created-at (assoc-in [:body :created-at] true)
                    :finished-at (assoc-in [:body :finished-at] true))))
