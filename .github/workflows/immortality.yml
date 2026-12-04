@@ -22,11 +22,12 @@ jobs:
           secret: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
           # line separated list of repositories (format owner/repo)
           repos: |
+            SURFnet/apie
             SURFnet/demo-data-ooapi
-            SURFnet/eduhub-gateway
             SURFnet/eduhub-configurator
-            SURFnet/eduhub-rio-mapper
-            SURFnet/ooapi-demo-data-server
-            SURFnet/eduhub-validator
+            SURFnet/eduhub-gateway
             SURFnet/eduhub-registry-integration
+            SURFnet/eduhub-rio-mapper
+            SURFnet/eduhub-validator
             SURFnet/eduhub-validator-service
+            SURFnet/ooapi-demo-data-server
