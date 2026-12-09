@@ -39,7 +39,7 @@
 (defn validate-hoopleiding-insert [soort rio-code ooapi-id error-data]
   (when (and (= "OPLEIDING" soort)
              (str/blank? rio-code)
-             (Boolean/parseBoolean (env :feature-block-hoopleiding-insert)))
+             (Boolean/parseBoolean (env :feature-block-hoopleiding-insert))) ;; unlike parse-boolean, Boolean/parseBoolean accepts nil, returning false.
     (throw (ex-info (str "Unable to find HoOpleiding linked to " ooapi-id
                          " in RIO. The link step is required before updating this object in RIO.")
                     (assoc error-data :retryable? false)))))
