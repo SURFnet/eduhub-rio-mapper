@@ -16,51 +16,15 @@
 ;; License along with this program.  If not, see
 ;; <https://www.gnu.org/licenses/>.
 
-;;
-;; INTERACTION TESTS - RECORD MODE
-;;
-;; These tests use remote-entities-fixture to load OOAPI entities from ObjectStore
-;; via the gateway, similar to e2e tests.
-;;
-;; PLAYBACK MODE (default):
-;; - Uses pre-recorded VCR cassettes from test-common/fixtures/interaction/
-;; - No network calls are made
-;; - Tests run quickly and don't require external services
-;;
-;; RECORD MODE:
-;; - Makes real HTTP calls to gateway and ObjectStore
-;; - Records new VCR cassettes for later playback
-;; - Requires environment variables (same as e2e tests):
-;;
-;;   # Gateway credentials
-;;   GATEWAY_ROOT_URL=<url>
-;;   GATEWAY_USER=<username>
-;;   GATEWAY_PASSWORD=<password>
-;;
-;;   # ObjectStore credentials (for uploading fixtures)
-;;   OS_AUTH_URL=<openstack-keystone-url>
-;;   OS_USERNAME=<username>
-;;   OS_PASSWORD=<password>
-;;   OS_PROJECT_NAME=<project>
-;;   OS_CONTAINER_NAME=rio-mapper-test-suite
-;;
-;; To run in RECORD mode:
-;; 1. Set environment variables (see above)
-;; 2. Modify helper/make-vcr call in tests from :playback to :record
-;; 3. Run the tests - new VCR cassettes will be recorded
-;; 4. Restore :playback mode for normal test runs
-;;
-;; The remote entities are defined in:
-;;   test-common/fixtures/remote-entities/interaction/
-;;
-;;
+;; The upsert/delete scenario uses fixed recordings. The lookup tests can also record.
 
 (ns nl.surf.eduhub-rio-mapper.v5.interaction-test
   (:require
    [clojure.test :refer :all]
    [environ.core :refer [env]]
    [nl.surf.eduhub-rio-mapper.clients-info :as clients-info]
-   [nl.surf.eduhub-rio-mapper.remote-entities-helper :as remote-entities :refer [remote-entities-fixture]]
+   [nl.surf.eduhub-rio-mapper.remote-entities-helper :refer [remote-entities-fixture]]
+   [nl.surf.eduhub-rio-mapper.rio.helper :as rio.helper]
    [nl.surf.eduhub-rio-mapper.rio.loader :as rio.loader]
    [nl.surf.eduhub-rio-mapper.specs.ooapi :as ooapi]
    [nl.surf.eduhub-rio-mapper.specs.rio :as rio]
@@ -107,58 +71,47 @@
 (defn- entity-name-to-id [name]
   (vcr.helper/entity-name-to-id name :v5))
 
-(deftest ^:vcr interaction-test
-  (let [vcr                  (vcr.helper/make-vcr)
-        config               (if (= vcr.helper/vcr-mode :record)
-                               (config/make-config env)
-                               (assoc-in (helper/make-test-config) [:rio-config :rio-retry-attempts-seconds] [1 1 1 1]))
-        client-info          (clients-info/client-info (:clients config) "rio-mapper-dev.jomco.nl")
-        rio-config           (:rio-config config)
-        handlers             (processing/make-handlers {:rio-config rio-config
-                                                        :gateway-root-url (:gateway-root-url config)
-                                                        :gateway-credentials (:gateway-credentials config)})
-        eduspec-parent-id    (entity-name-to-id "education-specifications/interaction-eduspec-parent")
-        eduspec-child-id     (entity-name-to-id "education-specifications/interaction-eduspec-child")
-        program-id           (entity-name-to-id "programs/interaction-program-some")
+;; The recorded lifecycle inserts an unlinked HoOpleiding.
+(when (and (= :playback vcr.helper/vcr-mode)
+           (not (Boolean/parseBoolean (env :feature-block-hoopleiding-insert))))
+  (deftest ^:vcr interaction-test
+    (let [vcr                  (vcr.helper/make-vcr)
+          config               (assoc-in (helper/make-test-config) [:rio-config :rio-retry-attempts-seconds] [1 1 1 1])
+          mapping              (rio.helper/edn-read-file "test-v5/fixtures/vcr/interaction/mapping.edn")
+          client-info          (clients-info/client-info (:clients config) "rio-mapper-dev.jomco.nl")
+          rio-config           (:rio-config config)
+          handlers             (processing/make-handlers {:rio-config rio-config
+                                                          :gateway-root-url (:gateway-root-url config)
+                                                          :gateway-credentials (:gateway-credentials config)})
+          eduspec-parent-id    (get mapping "education-specifications/interaction-eduspec-parent")
+          eduspec-child-id     (get mapping "education-specifications/interaction-eduspec-child")
+          program-id           (get mapping "programs/interaction-program-some")
 
-        runner               (make-runner handlers
-                                          client-info
-                                          config
-                                          false)
-        code                 (atom nil) ; During the tests we'll learn which opleidingscode we should use.
+          runner               (make-runner handlers client-info config false)
+          code                 (atom nil) ; During the tests we'll learn which opleidingscode we should use.
 
-        commands            [[1 "upsert" :eduspec  eduspec-parent-id :goedgekeurd]
-                             [2 "upsert" :eduspec  eduspec-child-id  :goedgekeurd]
-                             ;; TODO upsert shouldn't be final until relation updates have been observed
-                             ;; but now, RIO needs 5 seconds for the changes to be visible, therefore sleep in record mode
-                             [nil "sleep" nil nil nil]
-                             [3 "get"    :relation code              identity]
-                             [4 "delete" :eduspec  eduspec-child-id  :goedgekeurd]
-                             [nil "sleep" nil nil nil]
-                             [5 "get"    :relation code              nil?]
-                             [6 "upsert" :program  program-id        :goedgekeurd]
-                             [7 "delete" :program  program-id        :goedgekeurd]
-                             [8 "delete" :eduspec  eduspec-parent-id :goedgekeurd]
-                             [9 "upsert" :program  program-id        #(= (-> % :errors :message)
-                                                                         (str "No 'opleidingseenheid' found in RIO with eigensleutel: " eduspec-parent-id))]]]
-    (doseq [[idx action ootype id pred?] commands]
-      (testing (str "Command " idx " " action " " id)
-        (if (= "sleep" action)
-          (when (= vcr.helper/vcr-mode :record)
-            (Thread/sleep 5000))
+          missing-parent? #(= (get-in % [:errors :message])
+                              (str "No 'opleidingseenheid' found in RIO with eigensleutel: " eduspec-parent-id))
+          commands [[1 "upsert" :eduspec eduspec-parent-id :goedgekeurd]
+                    [2 "upsert" :eduspec eduspec-child-id :goedgekeurd]
+                    [3 "get" :relation code identity]
+                    [4 "delete" :eduspec eduspec-child-id :goedgekeurd]
+                    [5 "get" :relation code nil?]
+                    [6 "upsert" :program program-id :goedgekeurd]
+                    [7 "delete" :program program-id :goedgekeurd]
+                    [8 "delete" :eduspec eduspec-parent-id :goedgekeurd]
+                    [9 "upsert" :program program-id missing-parent?]]]
+      (doseq [[idx action ootype id pred?] commands]
+        (testing (str "Command " idx " " action " " id)
           (binding [http-utils/*vcr* (vcr "test-v5/fixtures/vcr/interaction" idx (str action "-" (name ootype)))]
             (let [result (runner ootype id action)
-                        http-messages (:http-messages result)
-                        oplcode (:opleidingscode result)]
-                    (println "oplcode" oplcode)
-                    (is (or oplcode
-                            (not= "upsert" action)
-                            (not= :eduspec ootype))
-                        (str "Expected oplcode in " (prn-str result)))
-                    (when oplcode (swap! code #(if (nil? %) oplcode %))) ;; code ||= oplcode
-                    (is (nil? http-messages))
-                    (println (str "PRED RESULT " idx " is " (pred? result)))
-                    (is (pred? result) (str action "-" (name ootype) " " idx)))))))))
+                  oplcode (:opleidingscode result)]
+              (when (and (= "upsert" action) (= :eduspec ootype))
+                (is (some? oplcode) (prn-str result)))
+              (when oplcode
+                (swap! code #(or % oplcode)))
+              (is (nil? (:http-messages result)))
+              (is (pred? result) (str action "-" (name ootype) " " idx)))))))))
 
 ;; This just does a lookup of an existing RIO opleidingseenheid
 (deftest ^:vcr opleidingseenheid-finder-test

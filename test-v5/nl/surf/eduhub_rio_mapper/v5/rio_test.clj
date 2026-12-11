@@ -22,6 +22,7 @@
             [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.test :refer [are deftest is testing]]
+            [environ.core :as environ]
             [nl.surf.eduhub-rio-mapper.rio.loader :as rio.loader]
             [nl.surf.eduhub-rio-mapper.rio.mutator :as mutator]
             [nl.surf.eduhub-rio-mapper.specs.ooapi :as ooapi]
@@ -242,6 +243,26 @@
   (->> {::ooapi/id id ::ooapi/type ooapi-type}
        (ooapi.loader/load-entities ooapi.loader/ooapi-file-loader)
        ::ooapi/entity))
+
+(deftest block-hoopleiding-insert
+  (let [id "10010000-0000-0000-0000-000000000000"
+        variant (ooapi.loader/ooapi-file-loader {::ooapi/id id ::ooapi/type "education-specification"})
+        programme (update variant :consumers #(mapv (fn [consumer] (dissoc consumer :educationSpecificationSubType)) %))
+        convert opl-eenh/education-specification->opleidingseenheid]
+    (doseq [env [{} {:feature-block-hoopleiding-insert "false"}]]
+      (with-redefs [environ/env env]
+        (is (= :duo:hoOpleiding (first (convert programme))))))
+    (with-redefs [environ/env {:feature-block-hoopleiding-insert "true"}]
+      (let [error (try
+                    (convert programme)
+                    nil
+                    (catch clojure.lang.ExceptionInfo ex ex))]
+        (is (= (str "Unable to find HoOpleiding linked to " id
+                    " in RIO. The link step is required before updating this object in RIO.")
+               (ex-message error)))
+        (is (false? (:retryable? (ex-data error)))))
+      (is (= :duo:hoOpleiding (first (convert (assoc programme :rioCode "1234O1234")))))
+      (is (= :duo:hoOpleiding (first (convert variant)))))))
 
 (deftest to-rio-obj
   (testing "eduspec"

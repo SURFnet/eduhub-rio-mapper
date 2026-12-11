@@ -185,6 +185,10 @@ WORKER_API_HOSTNAME                 Hostname for listing worker web API
 WORKER_API_PORT                     HTTP port for serving worker web API
 ```
 
+`FEATURE_BLOCK_HOOPLEIDING_INSERT` is optional and defaults to `false`.
+Set it to `true` to require an existing RIO link before updating a
+HoOpleiding of kind `OPLEIDING` through the mapper (v5 and v6).
+
 The `CLIENTS_INFO_PATH` should specify a json file with settings for client-id, schac-home and oin:
 
 ```json
