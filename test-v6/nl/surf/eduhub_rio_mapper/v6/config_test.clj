@@ -32,7 +32,7 @@
                   :gateway-user-v6 "default",
                   :surf-conext-client-id "default",
                   :surf-conext-client-secret "default",
-                  :gateway-root-url-v6 "https://gateway.test.surfeduhub.nl/",
+                  :gateway-root-url-v6 "https://gateway-sandbox.playground.surfeduhub.nl/",
                   :rio-read-url "default"})
 
 (def default-expected-value {:keystore-pass "repelsteeltje!",
