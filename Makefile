@@ -1,4 +1,5 @@
-.PHONY: all jar lint proof-specs test test-rio test-all-units test-redis test-e2e test-v5 record-v5 record-v6 test-v6 test-common create-common-test watson antq clean
+.PHONY: all jar lint proof-specs test test-rio test-all-units test-redis test-e2e test-v5 record-v5 record-v6 playback-v5 playback-v6 test-v6 test-common create-common-test watson antq clean
+.PHONY: playback-v5-blocked-inserts playback-v6-blocked-inserts
 
 all: lint proof-specs test watson clean jar
 
@@ -36,10 +37,13 @@ test-v5-e2e:
 	clojure -M:test-v5 v5-e2e --no-capture-output
 
 playback-v5:
-	clojure -M:test-v5 v5-vcr
+	VCR_RECORD=false clojure -M:test-v5 v5-vcr
+
+playback-v5-blocked-inserts:
+	VCR_RECORD=false FEATURE_BLOCK_HOOPLEIDING_INSERT=true clojure -M:test-v5 v5-vcr
 
 record-v5:
-	rm -rf test-v5/fixtures/vcr/*
+	rm -rf test-v5/fixtures/vcr/aangeboden-finder-test test-v5/fixtures/vcr/ooapi-loader test-v5/fixtures/vcr/opleenh-finder
 	OOAPI_VERSION=v5 VCR_RECORD=true clojure -M:test-v5 v5-vcr
 
 test-v6: test-common
@@ -52,10 +56,13 @@ test-v6-e2e:
 	clojure -M:test-v6 v6-e2e --no-capture-output
 
 playback-v6:
-	clojure -M:test-v6 v6-vcr
+	VCR_RECORD=false clojure -M:test-v6 v6-vcr
+
+playback-v6-blocked-inserts:
+	VCR_RECORD=false FEATURE_BLOCK_HOOPLEIDING_INSERT=true clojure -M:test-v6 v6-vcr
 
 record-v6:
-	rm -rf test-v6/fixtures/vcr/*
+	rm -rf test-v6/fixtures/vcr/aangeboden-finder-test test-v6/fixtures/vcr/ooapi-loader test-v6/fixtures/vcr/opleenh-finder
 	OOAPI_VERSION=v6 VCR_RECORD=true clojure -M:test-v6 v6-vcr
 
 test-common:
