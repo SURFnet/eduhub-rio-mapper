@@ -72,9 +72,10 @@
   (vcr.helper/entity-name-to-id name :v5))
 
 ;; The recorded lifecycle inserts an unlinked HoOpleiding.
-(when (and (= :playback vcr.helper/vcr-mode)
-           (not (Boolean/parseBoolean (env :feature-block-hoopleiding-insert))))
-  (deftest ^:vcr interaction-test
+
+(deftest ^:vcr interaction-test
+  (when (and (= :playback vcr.helper/vcr-mode)
+             (not (Boolean/parseBoolean (env :feature-block-hoopleiding-insert))))
     (let [vcr                  (vcr.helper/make-vcr)
           config               (assoc-in (helper/make-test-config) [:rio-config :rio-retry-attempts-seconds] [1 1 1 1])
           mapping              (rio.helper/edn-read-file "test-v5/fixtures/vcr/interaction/mapping.edn")
