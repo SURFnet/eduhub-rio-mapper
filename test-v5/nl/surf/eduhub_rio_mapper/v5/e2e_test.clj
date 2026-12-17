@@ -161,7 +161,7 @@
                (get-in-xml last-xml ["particuliereOpleiding" "begindatum"])))
         (is (= "2060-08-28"
                (get-in-xml last-xml ["particuliereOpleiding" "einddatum"])))
-        (is (= "HBO-BA"
+        (is (= "ONBEPAALD"
                (get-in-xml last-xml ["particuliereOpleiding" "niveau"])))
         (is (= "1T"
                (get-in-xml last-xml ["particuliereOpleiding" "particuliereOpleidingPeriode" "naamKort"])))
