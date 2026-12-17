@@ -1,16 +1,11 @@
-(ns nl.surf.eduhub-rio-mapper.v6.specs.relations
+(ns nl.surf.eduhub-rio-mapper.specs.relations
   (:require [clojure.spec.alpha :as s]
-            [nl.surf.eduhub-rio-mapper.re-spec :refer [re-spec]]
-            [nl.surf.eduhub-rio-mapper.v6.utils.ooapi :as ooapi-utils]))
-
-(s/def ::date
-  (s/and (re-spec #"\d\d\d\d-[01]\d-[0123]\d")
-         ooapi-utils/valid-date?))
+            [nl.surf.eduhub-rio-mapper.specs.ooapi :as ooapi]))
 
 (s/def ::opleidingseenheidcodes
   (s/and set? (s/coll-of string?)))
 
-(s/def ::valid-from ::date)
+(s/def ::valid-from ::ooapi/date)
 
 (s/def ::relation
   (s/keys :req-un [::opleidingseenheidcodes ::valid-from]

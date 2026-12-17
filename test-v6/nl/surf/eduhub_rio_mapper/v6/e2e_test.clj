@@ -361,8 +361,9 @@
 (deftest ^:v6-e2e test-insert-variant-eduspecs
   (let [job (post-job :upsert :programmes "variant-specification-missing-parent")]
     (is (job-error? job))
-    (is (= (str "No 'opleidingseenheid' found in RIO for the parent of this variant with eigensleutel: "
-                (ooapi-id :programmes "specification-missing-parent"))
+    (is (= (str "Cannot reconcile variant relations: parent "
+                (ooapi-id :programmes "specification-missing-parent")
+                " is unavailable (unresolved-parent)")
            (job-result job :message)))))
 
 (def ^:dynamic course-id nil)

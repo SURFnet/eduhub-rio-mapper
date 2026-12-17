@@ -24,6 +24,7 @@
    [nl.surf.eduhub-rio-mapper.rio.helper :as rio.helper]
    [nl.surf.eduhub-rio-mapper.rio.loader :as rio.loader]
    [nl.surf.eduhub-rio-mapper.rio.mutator :as mutator]
+   [nl.surf.eduhub-rio-mapper.rio.relation-preconditions :as preconditions]
    [nl.surf.eduhub-rio-mapper.specs.mutation :as mutation]
    [nl.surf.eduhub-rio-mapper.specs.ooapi :as ooapi]
    [nl.surf.eduhub-rio-mapper.specs.rio :as rio]
@@ -49,9 +50,6 @@
       nil)))
 
 ;; If resolve not successful, nil is returned or exception thrown.
-(defn- can-resolve? [resolver rio-type ooapi-id institution-oin]
-  (some? (resolve-safe resolver rio-type ooapi-id institution-oin)))
-
 (defn- quick-validate-specification [{:keys [consumer] :as entity}]
   (when (nil? (:specificationType consumer))
     (let [error-msg "Invalid programme specification: specificationType required"]
@@ -132,16 +130,9 @@
                          :type       type
                          :action     action
                          :retryable? false})))
-      ;; For variants, we need to check if the eduspec this is a variant of (the parent) actually exists in RIO - if not, abort now
-      (when (and
-             (= rio-type :oe)
-             (some? (:variantOf consumer))
-             (not (can-resolve? resolver :oe (:variantOf consumer) institution-oin)))
-        (throw (ex-info (str "No 'opleidingseenheid' found in RIO for the parent of this variant with eigensleutel: " (:variantOf consumer))
-                        {:code       oe-code
-                         :type       type
-                         :action     action
-                         :retryable? false})))
+      (when (and (= rio-type :oe)
+                 (or (= "variant" (:specificationType consumer)) (some? (:variantOf consumer))))
+        (preconditions/resolve-parent! (:variantOf consumer) institution-oin resolver))
 
       (cond-> request
         oe-code (assoc ::rio/opleidingscode oe-code)
@@ -200,48 +191,30 @@
       ;;  :valid-from LocalDate                 ; start date
       ;;  :valid-to LocalDate}                  ; optional end date
       (assoc :rio-relations
-             (relation-handler/load-relation-data getter opleidingscode institution-oin)))))
+             (rio.loader/load-relation-data getter opleidingscode institution-oin)))))
 
-(defn- valid-date-range?
-  "Returns whether the date range of the relation is valid.
-
-   A valid range fits completely within the range of the date range of the prgspec."
-  [prgspec {:keys [valid-from valid-to] :as _relation}]
-  (let [prgspec-valid-from (:validFrom prgspec)
-        prgspec-valid-to   (:validTo prgspec)
-        valid-from-check (if (and valid-from prgspec-valid-from)
-                           (<= 0 (compare valid-from prgspec-valid-from))
-                           (nil? prgspec-valid-from))
-        valid-to-check   (if (and valid-to prgspec-valid-to)
-                           (>= 0 (compare valid-to prgspec-valid-to))
-                           (nil? prgspec-valid-to))
-        is-valid (and valid-from-check valid-to-check)]
-    is-valid))
-
-;; in:  {::ooapi/keys [type id entity] :keys [rio-relations action rio-type institution-name institution-oin institution-schac-home] ::rio/keys [opleidingscode aangeboden-opleiding-code]}
-;; diff out: {}
-(defn- make-prune-relations-phase [{:keys [getter] :as _handlers} rio-config]
+(defn- make-prune-relations-phase [{:keys [getter] :as handlers} rio-config]
   (fn prune-relations-phase [{:keys [rio-relations institution-oin]
                               ::ooapi/keys [entity]
                               ::rio/keys [opleidingscode] :as request}]
-    (if-not rio-relations
+    (if-not (= :oe (:rio-type request))
       request
-      (let [prgspec entity
+      (let [targets (relation-handler/prepare-relations! entity request handlers (:config request))
+            validity (when (seq rio-relations) (preconditions/validity! :programmeId entity))
             {valid-relations true
-             invalid-relations false} (group-by (partial valid-date-range? prgspec)
-                                                rio-relations)]
+             invalid-relations false} (group-by (partial preconditions/within-validity? validity) rio-relations)]
         ;; Delete invalid relations from RIO system
         (when (and (seq invalid-relations)
                    opleidingscode)
           (doseq [invalid-rel invalid-relations]
             (-> (relation-handler/relation-mutation :delete institution-oin invalid-rel)
                 (mutator/mutate! rio-config)))
-          (rio.helper/blocking-retry #(empty? (relation-handler/load-relation-data getter opleidingscode institution-oin))
+          (rio.helper/blocking-retry #(empty? (rio.loader/load-relation-data getter opleidingscode institution-oin))
                                      rio-config
                                      "Ensure delete relation is processed by RIO"))
 
         ;; Return request with only valid relations
-        (assoc request :rio-relations (vec valid-relations))))))
+        (assoc request :rio-relations (vec valid-relations) ::relation-handler/targets targets)))))
 
 ;; in:  {::ooapi/keys [type id entity] :keys [rio-relations action rio-type institution-name institution-oin institution-schac-home] ::rio/keys [opleidingscode aangeboden-opleiding-code]}
 ;; out {:job job :result result :prgspec prgspec}
@@ -318,7 +291,7 @@
 
         (relation-handler/mutate-relations! diff job (:rio-config config))
         (rio.helper/blocking-retry (fn in-sync? []
-                                     (let [rio-relations (relation-handler/load-relation-data getter opleidingscode institution-oin)
+                                     (let [rio-relations (rio.loader/load-relation-data getter opleidingscode institution-oin)
                                            rio-relations-set (set rio-relations)
                                            missing-now-present? (every? rio-relations-set missing)
                                            superfluous-now-gone? (empty? (set/intersection rio-relations-set superfluous))

@@ -84,12 +84,8 @@
                               (filter #(neg? (compare (:begindatum %) (.format ooapi-utils/date-format (LocalDate/now)))))
                               (sort-by :begindatum)
                               last)
-          ooapi-id       (some (fn [kenmerk]
-                                (when (= "eigenOpleidingseenheidSleutel"
-                                         (element-text (xml-utils/get-in-dom kenmerk rio.loader/schema ["kenmerknaam"])))
-                                  (element-text (xml-utils/get-in-dom kenmerk rio.loader/schema ["kenmerkwaardeTekst"]))))
-                              (xml-utils/node-list->seq
-                               (.getElementsByTagNameNS rio-obj rio.loader/schema "kenmerken")))]
+          ooapi-id       (xml-utils/kenmerk-value rio-obj rio.loader/schema
+                                                 "eigenOpleidingseenheidSleutel" "kenmerkwaardeTekst")]
       (assoc current-period :eigenOpleidingseenheidSleutel ooapi-id))))
 
 (defn summarize-prgspec [prgspec]

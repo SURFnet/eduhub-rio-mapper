@@ -24,6 +24,7 @@
     [nl.surf.eduhub-rio-mapper.rio.helper :as rio.helper]
     [nl.surf.eduhub-rio-mapper.rio.loader :as rio.loader]
     [nl.surf.eduhub-rio-mapper.rio.mutator :as mutator]
+    [nl.surf.eduhub-rio-mapper.rio.relation-preconditions :as preconditions]
     [nl.surf.eduhub-rio-mapper.specs.mutation :as mutation]
     [nl.surf.eduhub-rio-mapper.specs.ooapi :as ooapi]
     [nl.surf.eduhub-rio-mapper.specs.rio :as rio]
@@ -50,11 +51,6 @@
         (ooapi.loader/load-entities validating-loader request)))))
 
 ;; If resolve not successful, nil is returned or exception thrown.
-(defn- can-resolve? [resolver rio-type ooapi-id institution-oin]
-  (try
-    (some? (resolver rio-type ooapi-id institution-oin))
-    (catch Exception _ex
-      false)))
 
 ;; returns function that takes request
 ;; and returns request with ::rio/opleidingscode or ::rio/aangeboden-opleiding-code
@@ -83,16 +79,10 @@
                          :type       type
                          :action     action
                          :retryable? false})))
-      ;; For variants, we need to check if the eduspec this is a variant of (the parent) actually exists in RIO - if not, abort now
-      (when (and
-             (= type "education-specification")
-             (= "variant" (:educationSpecificationSubType rio-consumer))
-             (not (can-resolve? resolver :oe (:parent entity) institution-oin)))
-        (throw (ex-info (str "No 'opleidingseenheid' found in RIO for the parent of this variant with eigensleutel: " (:parent entity))
-                        {:code       oe-code
-                         :type       type
-                         :action     action
-                         :retryable? false})))
+      ;; Resolve failures retain their cause and explicit retryability.
+      (when (and (= type "education-specification")
+                 (= "variant" (:educationSpecificationSubType rio-consumer)))
+        (preconditions/resolve-parent! (:parent entity) institution-oin resolver))
       (cond-> request
               oe-code (assoc ::rio/opleidingscode oe-code)
               ao-code (assoc ::rio/aangeboden-opleiding-code ao-code)))))
@@ -112,46 +102,30 @@
       ;;  :valid-from LocalDate                 ; start date
       ;;  :valid-to LocalDate}                  ; optional end date
       (assoc :rio-relations
-             (relation-handler/load-relation-data getter opleidingscode institution-oin)))))
+             (rio.loader/load-relation-data getter opleidingscode institution-oin)))))
 
-(defn- valid-date-range?
-  "Returns whether the date range of the relation is valid.
-
-   A valid range fits completely within the range of the date range of the eduspec."
-  [eduspec {:keys [valid-from valid-to] :as _relation}]
-  (let [eduspec-valid-from (:validFrom eduspec)
-        eduspec-valid-to   (:validTo eduspec)
-        valid-from-check (if (and valid-from eduspec-valid-from)
-                           (<= 0 (compare valid-from eduspec-valid-from))
-                           (nil? eduspec-valid-from))
-        valid-to-check   (if (and valid-to eduspec-valid-to)
-                           (>= 0 (compare valid-to eduspec-valid-to))
-                           (nil? eduspec-valid-to))
-        is-valid (and valid-from-check valid-to-check)]
-    is-valid))
-
-(defn- make-prune-relations-phase [{:keys [getter] :as _handlers} rio-config]
+(defn- make-prune-relations-phase [{:keys [getter] :as handlers} rio-config]
   (fn prune-relations-phase [{:keys [rio-relations institution-oin]
                               ::ooapi/keys [entity]
                               ::rio/keys [opleidingscode] :as request}]
-    (if-not rio-relations
+    (if-not (= "education-specification" (::ooapi/type request))
       request
-      (let [eduspec entity
+      (let [targets (relation-handler/prepare-relations! entity request handlers)
+            validity (when (seq rio-relations) (preconditions/validity! :educationSpecificationId entity))
             {valid-relations true
-             invalid-relations false} (group-by (partial valid-date-range? eduspec)
-                                                rio-relations)]
+             invalid-relations false} (group-by (partial preconditions/within-validity? validity) rio-relations)]
         ;; Delete invalid relations from RIO system
         (when (and (seq invalid-relations)
                    opleidingscode)
           (doseq [invalid-rel invalid-relations]
             (-> (relation-handler/relation-mutation :delete institution-oin invalid-rel)
                 (mutator/mutate! rio-config)))
-          (rio.helper/blocking-retry #(empty? (relation-handler/load-relation-data getter opleidingscode institution-oin))
+          (rio.helper/blocking-retry #(empty? (rio.loader/load-relation-data getter opleidingscode institution-oin))
                                      rio-config
                                      "Ensure delete relation is processed by RIO"))
 
         ;; Return request with only valid relations
-        (assoc request :rio-relations (vec valid-relations))))))
+        (assoc request :rio-relations (vec valid-relations) ::relation-handler/targets targets)))))
 
 (defn- make-updater-soap-phase
   "Phase definition for creating the soap document.
@@ -229,7 +203,7 @@
 
         (relation-handler/mutate-relations! diff job handlers)
         (rio.helper/blocking-retry (fn in-sync? []
-                                     (let [rio-relations (relation-handler/load-relation-data getter opleidingscode institution-oin)
+                                     (let [rio-relations (rio.loader/load-relation-data getter opleidingscode institution-oin)
                                            rio-relations-set (set rio-relations)
                                            missing-now-present? (every? rio-relations-set missing)
                                            superfluous-now-gone? (empty? (set/intersection rio-relations-set superfluous))

@@ -20,6 +20,7 @@
   "Common specs for use in the ooapi namespaces."
   (:require [clojure.spec.alpha :as s]
             [nl.surf.eduhub-rio-mapper.re-spec :refer [looks-like-html? re-spec text-spec]]
+            [nl.surf.eduhub-rio-mapper.specs.ooapi :as ooapi]
             [nl.surf.eduhub-rio-mapper.v5.ooapi.common.LongLanguageTypedString :as-alias LongLanguageTypedString]
             [nl.surf.eduhub-rio-mapper.v5.ooapi.enums :as enums]
             [nl.surf.eduhub-rio-mapper.v5.ooapi.LanguageTypedString :as-alias LanguageTypedString]
@@ -44,9 +45,7 @@
   :args (s/cat :entity ::entity)
   :ret ::id)
 
-(s/def ::date
-  (s/and (re-spec #"\d\d\d\d-[01]\d-[0123]\d")
-         ooapi-utils/valid-date?))
+(s/def ::date ::ooapi/date)
 
 (s/def ::duration
   (re-spec #"^P(\d+Y)?(\d+M)?(\d+W)?(\d+D)?(T(\d+H)?(\d+M)?(\d+S)?)?$"))

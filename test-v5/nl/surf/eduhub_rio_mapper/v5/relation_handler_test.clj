@@ -32,7 +32,8 @@
 (def education-specification (-> "fixtures/ooapi/education-specification.json"
                                  io/resource
                                  slurp
-                                 (json/read-str :key-fn keyword)))
+                                 (json/read-str :key-fn keyword)
+                                 (assoc :validTo "2019-08-25")))
 
 (deftest relation-differences
   (testing "parent no existing relations"
@@ -42,11 +43,11 @@
                                           :parent
                                           [(assoc education-specification ::rio/opleidingscode "654O456")]
                                           actual-relations)]
-      (is (= missing #{{:opleidingseenheidcodes #{"234O432" "654O456"}, :valid-from "2019-08-24", :valid-to "2019-08-24"}}))
+      (is (= missing #{{:opleidingseenheidcodes #{"234O432" "654O456"}, :valid-from "2019-08-24", :valid-to "2019-08-25"}}))
       (is (= superfluous #{}))))
 
   (testing "parent with existing relations"
-    (let [actual-relations #{{:opleidingseenheidcodes #{"234O432" "654O456"}, :valid-from "2019-08-24", :valid-to "2019-08-24"}}
+    (let [actual-relations #{{:opleidingseenheidcodes #{"234O432" "654O456"}, :valid-from "2019-08-24", :valid-to "2019-08-25"}}
           {:keys [missing superfluous]} (rh/relation-differences
                                          (assoc education-specification ::rio/opleidingscode "234O432")
                                           :parent
@@ -56,7 +57,7 @@
       (is (= superfluous #{}))))
 
   (testing "parent with inverted relation"
-    (let [actual-relations #{{:opleidingseenheidcodes #{"234O432" "654O456"}, :valid-from "2019-08-24", :valid-to "2019-08-24"}}
+    (let [actual-relations #{{:opleidingseenheidcodes #{"234O432" "654O456"}, :valid-from "2019-08-24", :valid-to "2019-08-25"}}
           {:keys [missing superfluous]} (rh/relation-differences
                                           (assoc education-specification ::rio/opleidingscode "654O456")
                                           :parent
@@ -66,7 +67,7 @@
       (is (= superfluous #{}))))
 
   (testing "parent with existing relations different start date"
-    (let [actual-relations #{{:opleidingseenheidcodes #{"234O432" "654O456"}, :valid-from "2011-08-24", :valid-to "2019-08-24"}}
+    (let [actual-relations #{{:opleidingseenheidcodes #{"234O432" "654O456"}, :valid-from "2011-08-24", :valid-to "2019-08-25"}}
           {:keys [missing superfluous]} (rh/relation-differences
                                           (assoc education-specification ::rio/opleidingscode "234O432")
                                           :parent
