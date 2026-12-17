@@ -1,0 +1,26 @@
+{:request
+ {:method :get,
+  :url
+  "https://gateway.test.surfeduhub.nl/education-specifications/320abe0e-cf26-407e-9b3a-a2328cf80c86?returnTimelineOverrides=true",
+  :headers {"X-Route" "endpoint=endpoint01.sandbox.jomco.nl"},
+  :body nil},
+ :response
+ {:status 200,
+  :body
+  {:JSONSTRING
+   {"gateway"
+    {"requestId" "30bl4tls5iykZil27C0zTW",
+     "traceparent_trace_id" "c7b9b21fb5d6c1ddcd89b2c0e47a594f",
+     "traceparent_id" "6df3602e69884f92",
+     "request"
+     "/education-specifications/320abe0e-cf26-407e-9b3a-a2328cf80c86?returnTimelineOverrides=true",
+     "endpoints"
+     {"endpoint01.sandbox.jomco.nl"
+      {"url"
+       "https://objectstore.surf.nl/swift/v1/AUTH_8e0eecf8d38141f7aa98bc3078fc9ccd/rio-mapper-test-suite/education-specifications/320abe0e-cf26-407e-9b3a-a2328cf80c86?returnTimelineOverrides=true",
+       "responseCode" 404,
+       "headers"
+       {"content-length" "172",
+        "content-type" "application/json; charset=utf-8"}}}},
+    "responses" {}}},
+  :headers {"content-type" "application/json; charset=utf-8"}}}
