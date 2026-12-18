@@ -86,6 +86,15 @@
     (when-not dirname (throw (ex-info (format "No recorded request found for dir %s nr %d" basedir nr) {})))
     (str basedir "/" dirname)))
 
+(defn- named-dir [basedir name]
+  (let [dirname (->> (ls basedir)
+                     (filter #(= name (second (re-matches #"\d+-(.+)" %))))
+                     (only-one-if-any))]
+    (when-not dirname
+      (throw (ex-info (format "No recorded request found for step %s in %s" name basedir)
+                      {:step name :directory basedir})))
+    (str basedir "/" dirname)))
+
 (defn- numbered-file [basedir nr]
   {:post [(some? %)]}
   (let [filename (->> basedir
@@ -102,14 +111,17 @@
       (.getPath)
       (str/replace-first #"^/" "")))
 
+(defn soap-action
+  "Extract the operation name from the SOAPAction request header."
+  [request]
+  (some-> (get-in request [:headers "SOAPAction"]) (str/split #"/") last))
+
 (defn req-name [request]
-  (let [action (get-in request [:headers "SOAPAction"])]
-    (if action
-      (last (str/split action #"/"))
+  (or (soap-action request)
       (-> (:url request)
           path-for
           (str/replace \/ \-)
-        (str/replace-first #"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}" "ooapi-id")))))
+          (str/replace-first #"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}" "ooapi-id"))))
 
 (defn- wrap-json-body [body]
   (if (string? body)
@@ -124,9 +136,9 @@
     (json/write-str (:JSONSTRING body))
     body))
 
-(defn- make-playbacker [root idx _]
+(defn- make-playbacker [match-step-name? root idx name]
   (let [count-atom (atom 0)
-        dir        (numbered-dir root idx)]
+        dir        (if match-step-name? (named-dir root name) (numbered-dir root idx))]
     (fn [_ actual-request]
       (let [i                (swap! count-atom inc)
             fname            (numbered-file dir i)
@@ -161,7 +173,9 @@
         response))))
 
 
-(defn make-vcr []
-  (case vcr-mode
-    :playback make-playbacker
-    :record   make-recorder))
+(defn make-vcr
+  ([] (make-vcr {}))
+  ([{:keys [match-step-name?]}]
+   (case vcr-mode
+     :playback (partial make-playbacker match-step-name?)
+     :record   make-recorder)))

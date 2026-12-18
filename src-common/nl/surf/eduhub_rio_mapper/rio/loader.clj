@@ -23,6 +23,7 @@
    [clojure.data.xml :as clj-xml]
    [clojure.spec.alpha :as s]
    [nl.surf.eduhub-rio-mapper.specs.ooapi :as ooapi]
+   [nl.surf.eduhub-rio-mapper.specs.relations :as relations]
    [nl.surf.eduhub-rio-mapper.specs.rio :as rio]
    [nl.surf.eduhub-rio-mapper.utils.http-utils :as http-utils]
    [nl.surf.eduhub-rio-mapper.utils.logging :as logging]
@@ -85,6 +86,9 @@
       (throw (ex-info error-msg {:retryable? false})))))
 
 (defn- rio-relation-getter-response [^Element element]
+  (when-not (rio-utils/goedgekeurd? element)
+    (throw (ex-info "Cannot reconcile relations: RIO rejected the relation read"
+                    {:error :relation-read-failed :retryable? true})))
   (when (rio-utils/goedgekeurd? element)
     (when-let [samenhang (xml-utils/get-in-dom element ["ns2:samenhangOpleidingseenheid"])]
       (let [code (xml-utils/single-xml-unwrapper samenhang "ns2:opleidingseenheidcode")
@@ -177,6 +181,18 @@
      code-name        rio-code
      :institution-oin institution-oin
      :response-type   response-type}))
+
+(defn rio-relation-request [rio-code institution-oin]
+  {::rio/type opleidingsrelaties-bij-opleidingseenheid-type
+   ::rio/opleidingscode rio-code
+   :institution-oin institution-oin})
+
+(defn load-relation-data
+  "Return the mapper-managed relations for an education unit as a vector or nil."
+  [getter opleidingscode institution-oin]
+  {:pre [(s/valid? ::rio/opleidingscode opleidingscode)]
+   :post [(s/valid? (s/nilable ::relations/relation-vector) %)]}
+  (getter (rio-relation-request opleidingscode institution-oin)))
 
 (defn opleidingeenheid-exists?
   "Return whether the getter response contains an opleidingseenheid."

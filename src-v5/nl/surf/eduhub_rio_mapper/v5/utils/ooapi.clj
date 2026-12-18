@@ -2,7 +2,7 @@
   (:require [clojure.string :as str]
             [nl.surf.eduhub-rio-mapper.v5.rio.helper :as rio-helper-v5])
   (:import [java.time LocalDate]
-           [java.time.format DateTimeFormatter DateTimeParseException]
+           [java.time.format DateTimeFormatter]
            [java.util UUID]))
 
 (def date-format (DateTimeFormatter/ofPattern "uuuu-MM-dd"))
@@ -62,13 +62,6 @@
   (some->> consumers
            (filter #(= (:consumerKey %) "rio"))
            first))
-
-(defn valid-date? [date]
-  (and (string? date)
-       (try (let [d (LocalDate/parse date date-format)]
-              ;; XSD schema does not accept "Year zero".
-              (not (zero? (.getYear d))))
-            (catch DateTimeParseException _ false))))
 
 (defn has-mode-of-delivery? [x]
   (or (:modeOfDelivery x)

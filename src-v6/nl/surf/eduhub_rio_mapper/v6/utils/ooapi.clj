@@ -1,7 +1,7 @@
 (ns nl.surf.eduhub-rio-mapper.v6.utils.ooapi
   (:require [clojure.string :as str])
   (:import [java.time LocalDate]
-           [java.time.format DateTimeFormatter DateTimeParseException]
+           [java.time.format DateTimeFormatter]
            [java.util UUID]))
 
 (def date-format (DateTimeFormatter/ofPattern "uuuu-MM-dd"))
@@ -48,10 +48,3 @@
          (filter #(neg? (compare (attr-key %) current-date)))
          (sort-by attr-key)
          last)))
-
-(defn valid-date? [date]
-  (and (string? date)
-       (try (let [d (LocalDate/parse date date-format)]
-              ;; XSD schema does not accept "Year zero".
-              (not (zero? (.getYear d))))
-            (catch DateTimeParseException _ false))))

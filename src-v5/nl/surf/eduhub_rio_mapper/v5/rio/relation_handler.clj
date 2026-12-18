@@ -17,54 +17,21 @@
 ;; <https://www.gnu.org/licenses/>.
 
 (ns nl.surf.eduhub-rio-mapper.v5.rio.relation-handler
-  (:require [clojure.set :as set]
-            [clojure.spec.alpha :as s]
+  (:require [clojure.spec.alpha :as s]
+            [nl.surf.eduhub-rio-mapper.rio.loader :as loader]
             [nl.surf.eduhub-rio-mapper.rio.mutator :as mutator]
+            [nl.surf.eduhub-rio-mapper.rio.relation-preconditions :as preconditions]
+            [nl.surf.eduhub-rio-mapper.rio.relations :as relations]
             [nl.surf.eduhub-rio-mapper.specs.mutation :as-alias mutation]
             [nl.surf.eduhub-rio-mapper.specs.ooapi :as ooapi]
             [nl.surf.eduhub-rio-mapper.specs.rio :as rio]
-            [nl.surf.eduhub-rio-mapper.v5.specs.relations :as relations]
+            [nl.surf.eduhub-rio-mapper.v5.specs.relations :as v5-relations]
             [nl.surf.eduhub-rio-mapper.v5.utils.ooapi :as ooapi-utils]))
 
-(defn- narrow-valid-daterange
-  "The relation's valid-from and valid-to is stricter than that of the parent or child.
-
-  It starts as soon as both entities are valid, and ends as soon as either entity is no longer valid (may be nil)."
-  [{:keys [parent child] :as relation}]
-  (let [valid-from (last (sort (map :validFrom [parent child])))
-        valid-to (first (sort (keep :validTo [parent child])))]
-    (assoc relation
-      :valid-from valid-from
-      :valid-to valid-to)))
-
-(defn- turn-into-relations [{:keys [parent child] :as relation}]
-  {:pre  [(::rio/opleidingscode parent)
-          (::rio/opleidingscode child)
-          (:validFrom parent)
-          (:validFrom child)]
-   :post [(s/valid? ::relations/relation %)]}
-  (assoc (select-keys relation [:valid-from :valid-to])
-    :opleidingseenheidcodes (set [(::rio/opleidingscode parent) (::rio/opleidingscode child)])))
-
-(defn- expected-relations [parent children]
-  {:post [(s/valid? ::relations/relation-vector (vec %))]}
-  (->> children
-       (map (fn [child] {:parent parent :child child}))
-       (map narrow-valid-daterange)
-       (map turn-into-relations)))
-
-(defn relation-differences
-  "Returns the diff between actual relations and expected relations."
-  [main-entity rel-dir secondary-entity actual]
-  {:pre [(s/valid? (s/nilable ::relations/relation-collection) actual)]
-   :post [(s/valid? ::relations/relation-diff %)]}
-  ;; If rel-dir is :child, main-entity is child, secondary-entity is parent,
-  ;; otherwise main-entity is parent, secondary entity is children (plural)
-  (let [parent   (if (= rel-dir :child) secondary-entity main-entity)
-        children (if (= rel-dir :child) [main-entity] secondary-entity)
-        expected (expected-relations parent children)]
-    {:missing     (set/difference (set expected) (set actual))
-     :superfluous (set/difference (set actual) (set expected))}))
+(defn relation-differences [entity direction related actual]
+  (relations/differences (::rio/opleidingscode entity)
+                         (relations/targets :educationSpecificationId entity direction related)
+                         actual))
 
 (defn parse-opleidingseenheidcodes [opleidingseenheidcodes]
   (let [[code-1 code-2] (seq opleidingseenheidcodes)]
@@ -93,50 +60,57 @@
      :sender-oin institution-oin
      :rio-sexp   rio-sexp}))
 
-(defn load-relation-data [getter opleidingscode institution-oin]
-  {:pre [(s/valid? ::rio/opleidingscode opleidingscode)]
-   :post [(s/valid? (s/nilable ::relations/relation-vector) %)]}
-  (getter {:institution-oin       institution-oin
-           ::rio/type             "opleidingsrelatiesBijOpleidingseenheid"
-           ::rio/opleidingscode   opleidingscode}))
-
 (defn delete-relations [opleidingscode type institution-oin {:keys [rio-config getter]}]
   {:pre [(s/valid? ::rio/opleidingscode opleidingscode)]}
   (when (= type "education-specification")
-    (doseq [rel (load-relation-data getter opleidingscode institution-oin)]
+    (doseq [rel (loader/load-relation-data getter opleidingscode institution-oin)]
       (-> (relation-mutation :delete institution-oin rel)
           (mutator/mutate! rio-config)))))
 
+(defn load-required-parent! [parent-id {:keys [institution-oin institution-schac-home]} {:keys [ooapi-loader resolver]}]
+  (preconditions/require-parent!
+   parent-id institution-oin :educationSpecificationId
+   (fn [id] (ooapi-loader {::ooapi/type "education-specification" ::ooapi/id id
+                           :institution-schac-home institution-schac-home}))
+   (fn [entity]
+     (if (::rio/opleidingscode entity)
+       entity
+       (when-let [code (resolver :oe (:educationSpecificationId entity) institution-oin)]
+         (assoc entity ::rio/opleidingscode code))))))
+
+(defn- parent-id [entity job]
+  (let [consumer (ooapi-utils/extract-rio-consumer (:consumers entity))]
+    (when (= "variant" (:educationSpecificationSubType consumer))
+      (preconditions/parent-reference! (:parent entity) (:institution-oin job)))))
+
+(defn prepare-relations!
+  "Load the related entities and check their validity before the first RIO write."
+  ([entity job handlers]
+   (prepare-relations! entity :educationSpecificationId (parent-id entity job) (:children entity) job handlers))
+  ([entity primary-key variant-of variants
+    {:keys [institution-oin institution-schac-home] :as job}
+    {:keys [resolver ooapi-loader] :as handlers}]
+   (if variant-of
+     (relations/targets primary-key entity :child (load-required-parent! variant-of job handlers))
+     (let [load-child (fn [id]
+                        (when-let [child (ooapi-loader {::ooapi/type "education-specification" ::ooapi/id id
+                                                       :institution-schac-home institution-schac-home})]
+                          (if (::rio/opleidingscode child)
+                            child
+                            (when-let [code (resolver :oe (primary-key child) institution-oin)]
+                              (assoc child ::rio/opleidingscode code)))))]
+       (relations/targets primary-key entity :parent (filter #(s/valid? ::v5-relations/child %) (keep load-child variants)))))))
+
 (defn relation-mutations
-  ([eduspec job handlers]
-   (let [rio-consumer (ooapi-utils/extract-rio-consumer (:consumers eduspec))]
-     (relation-mutations eduspec
-                         :educationSpecificationId
-                         (and (= "variant" (:educationSpecificationSubType rio-consumer))
-                              (:parent eduspec))
-                         (:children eduspec)
-                         job
-                         handlers)))
-  ([eduspec primary-key variant-of variants {:keys [institution-oin institution-schac-home] :as _job} {:keys [getter resolver ooapi-loader]}]
-   {:pre [eduspec]}
-   (let [add-rio-code (fn add-rio-code [entity]
-                        (if (::rio/opleidingscode entity)
-                          entity
-                          (when-let [rio-code (resolver :oe (primary-key entity) institution-oin)]
-                            (assoc entity ::rio/opleidingscode rio-code))))
-         load-eduspec (fn load-eduspec [id]
-                        {:pre [id]}
-                        (when-let [es (ooapi-loader {::ooapi/type            "education-specification"
-                                                     ::ooapi/id              id
-                                                     :institution-schac-home institution-schac-home})]
-                          (add-rio-code es)))
-         eduspec (add-rio-code eduspec)
-         actual (load-relation-data getter (::rio/opleidingscode eduspec) institution-oin)
-         [rel-dir entity] (if variant-of
-                            [:child (load-eduspec variant-of)]
-                            [:parent (->> (keep load-eduspec variants)
-                                          (filter #(s/valid? ::relations/child %)))])]
-     (relation-differences eduspec rel-dir entity actual))))
+  ([entity job handlers]
+   (relation-mutations entity :educationSpecificationId (parent-id entity job) (:children entity) job handlers))
+  ([entity primary-key variant-of variants
+    {:keys [institution-oin] :as job} {:keys [getter resolver] :as handlers}]
+   (let [code (or (::rio/opleidingscode entity) (resolver :oe (primary-key entity) institution-oin))
+         actual (loader/load-relation-data getter code institution-oin)
+         targets (or (::targets job)
+                     (prepare-relations! entity primary-key variant-of variants job handlers))]
+     (relations/differences code targets actual))))
 
 (defn mutate-relations!
   [{:keys [missing superfluous] :as diff} {:keys [institution-oin] :as _job} {:keys [rio-config] :as _handlers}]

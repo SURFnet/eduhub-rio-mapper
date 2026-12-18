@@ -1,5 +1,6 @@
 .PHONY: all jar lint proof-specs test test-rio test-all-units test-redis test-e2e test-v5 record-v5 record-v6 playback-v5 playback-v6 test-v6 test-common create-common-test watson antq clean
 .PHONY: playback-v5-blocked-inserts playback-v6-blocked-inserts
+.PHONY: record-ho-opleiding-v5 playback-ho-opleiding-v5 record-ho-opleiding-v6 playback-ho-opleiding-v6
 
 all: lint proof-specs test watson clean jar
 
@@ -36,15 +37,14 @@ test-v5-redis:
 test-v5-e2e:
 	clojure -M:test-v5 v5-e2e --no-capture-output
 
+record-v5:
+	OOAPI_VERSION=v5 VCR_RECORD=true clojure -M:test-v5 interaction-v5 --no-capture-output
+
 playback-v5:
 	VCR_RECORD=false clojure -M:test-v5 v5-vcr
 
 playback-v5-blocked-inserts:
 	VCR_RECORD=false FEATURE_BLOCK_HOOPLEIDING_INSERT=true clojure -M:test-v5 v5-vcr
-
-record-v5:
-	rm -rf test-v5/fixtures/vcr/aangeboden-finder-test test-v5/fixtures/vcr/ooapi-loader test-v5/fixtures/vcr/opleenh-finder
-	OOAPI_VERSION=v5 VCR_RECORD=true clojure -M:test-v5 v5-vcr
 
 test-v6: test-common
 	clojure -M:test-v6 v6
@@ -58,12 +58,11 @@ test-v6-e2e:
 playback-v6:
 	VCR_RECORD=false clojure -M:test-v6 v6-vcr
 
+record-v6:
+	OOAPI_VERSION=v6 VCR_RECORD=true clojure -M:test-v6 interaction-v6 --no-capture-output
+
 playback-v6-blocked-inserts:
 	VCR_RECORD=false FEATURE_BLOCK_HOOPLEIDING_INSERT=true clojure -M:test-v6 v6-vcr
-
-record-v6:
-	rm -rf test-v6/fixtures/vcr/aangeboden-finder-test test-v6/fixtures/vcr/ooapi-loader test-v6/fixtures/vcr/opleenh-finder
-	OOAPI_VERSION=v6 VCR_RECORD=true clojure -M:test-v6 v6-vcr
 
 test-common:
 	clojure -M:test-common  common
@@ -100,3 +99,17 @@ target/eduhub-rio-mapper-v6.jar: $(shell find src-v6 src-common resources -type 
 	mkdir -p target/classes-v6
 	clojure -M:v6 -e "(binding [*compile-path* \"target/classes-v6\"] (compile 'nl.surf.eduhub-rio-mapper.v6.main))"
 	clojure -M:uberjar --aliases v6:package-v6 --main-class nl.surf.eduhub_rio_mapper.v6.main --target $@
+
+# Read-only lookup recordings live outside the legacy VCR tree.
+
+record-ho-opleiding-v5:
+	VCR_RECORD=true clojure -M:test-v5 ho-opleiding-v5
+
+playback-ho-opleiding-v5:
+	VCR_RECORD=false clojure -M:test-v5 ho-opleiding-v5
+
+record-ho-opleiding-v6:
+	VCR_RECORD=true clojure -M:test-v6 ho-opleiding-v6
+
+playback-ho-opleiding-v6:
+	VCR_RECORD=false clojure -M:test-v6 ho-opleiding-v6

@@ -22,7 +22,7 @@
            [javax.xml.transform Transformer TransformerFactory]
            [javax.xml.transform.dom DOMSource]
            [javax.xml.transform.stream StreamResult]
-           [org.w3c.dom Document Element NodeList]
+           [org.w3c.dom Document Element Node NodeList]
            [org.xml.sax InputSource]))
 
 (defn- do-string-writer [write]
@@ -112,6 +112,24 @@
   [^NodeList nodes]
   (map #(.item nodes %) (range (.getLength nodes))))
 
+(defn dom-child-elements
+  "Return the direct child elements with the given local name."
+  [^Node node local-name]
+  (when node
+    (filterv #(and (= Node/ELEMENT_NODE (.getNodeType ^Node %))
+                   (= local-name (.getLocalName ^Node %)))
+             (node-list->seq (.getChildNodes node)))))
+
+(defn dom-child-text
+  "Return the text content of the first matching direct child, or nil if absent."
+  [node local-name]
+  (some-> ^Node (first (dom-child-elements node local-name)) .getTextContent))
+
+(defn dom-descendants
+  "Return descendant elements matching the namespace URI and local name, in document order."
+  [^Element element namespace-uri local-name]
+  (node-list->seq (.getElementsByTagNameNS element namespace-uri local-name)))
+
 (defn- dom-reducer-jvm [^Element element tagname]
   (when element
     (.item (.getElementsByTagName element tagname) 0)))
@@ -130,6 +148,17 @@
                (.item (.getElementsByTagNameNS element namespace-uri local-name) 0)))
            current-element
            local-names)))
+
+(defn kenmerk-value
+  "Return the first populated value of the given type for a named RIO kenmerk."
+  [entity namespace-uri kenmerk-name value-tag]
+  (some (fn [kenmerk]
+          (when (= kenmerk-name (some-> (get-in-dom kenmerk namespace-uri ["kenmerknaam"])
+                                        .getTextContent))
+            (when-let [^Element value (get-in-dom kenmerk namespace-uri [value-tag])]
+              (when (.hasChildNodes value)
+                (.getTextContent value)))))
+        (dom-descendants entity namespace-uri "kenmerken")))
 
 
 ;; A simple pretty printer for debugging purposes.  It's slow,

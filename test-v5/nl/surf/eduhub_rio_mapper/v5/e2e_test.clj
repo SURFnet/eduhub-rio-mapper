@@ -161,7 +161,7 @@
                (get-in-xml last-xml ["particuliereOpleiding" "begindatum"])))
         (is (= "2060-08-28"
                (get-in-xml last-xml ["particuliereOpleiding" "einddatum"])))
-        (is (= "HBO-BA"
+        (is (= "ONBEPAALD"
                (get-in-xml last-xml ["particuliereOpleiding" "niveau"])))
         (is (= "1T"
                (get-in-xml last-xml ["particuliereOpleiding" "particuliereOpleidingPeriode" "naamKort"])))
@@ -338,8 +338,9 @@
 (deftest ^:v5-e2e test-insert-variant-eduspecs
   (let [job (post-job :upsert :education-specifications "variant-missing-parent")]
     (is (job-error? job))
-    (is (= (str "No 'opleidingseenheid' found in RIO for the parent of this variant with eigensleutel: "
-                (ooapi-id :education-specifications "missing-parent"))
+    (is (= (str "Cannot reconcile variant relations: parent "
+                (ooapi-id :education-specifications "missing-parent")
+                " is unavailable (unresolved-parent)")
            (job-result job :message)))))
 
 (def ^:dynamic course-id nil)
